@@ -3,12 +3,16 @@
 
 Run with: python3 tests/test_cards.py  (exits non-zero on any failure)
 """
+import io
 import os
 import sys
 import tempfile
+import types
+import urllib.error
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
+import fetch_cards
 from feed_health import MAX_CONSECUTIVE_FAILURES, load, next_count, save, should_fail
 from fetch_cards import build_markdown, main as fetch_main
 from write_cards import inject, main as write_cards_main
@@ -75,6 +79,29 @@ def test_fetch_main_writes_the_output_block():
         os.environ.pop("CHANNEL_ID", None)
     with open(path) as f:
         assert f.read() == "markdown<<CARDS_EOF\n" + build_markdown(FEED) + "\nCARDS_EOF\n"
+
+
+def test_fetch_retries_through_a_transient_503():
+    calls = []
+
+    def urlopen(request, timeout):
+        calls.append(request)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(
+                request.full_url, 503, "Service Unavailable", {}, None
+            )
+        return io.BytesIO(FEED.encode("utf-8"))
+
+    original_urlopen = fetch_cards.urllib.request.urlopen
+    original_time = fetch_cards.time
+    fetch_cards.urllib.request.urlopen = urlopen
+    fetch_cards.time = types.SimpleNamespace(sleep=lambda _delay: None)
+    try:
+        assert fetch_cards.fetch("test") == build_markdown(FEED)
+        assert len(calls) == 3
+    finally:
+        fetch_cards.urllib.request.urlopen = original_urlopen
+        fetch_cards.time = original_time
 
 
 def test_inject_replaces_between_markers():

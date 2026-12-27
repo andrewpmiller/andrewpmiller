@@ -14,8 +14,7 @@ from urllib.parse import quote_plus
 
 FEED_URL = "https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
 MAX_CARDS = 6
-ATTEMPTS = 2
-RETRY_SECONDS = 60
+RETRY_DELAYS = (10, 20, 40, 80)
 
 
 def _tag(entry: str, name: str) -> str:
@@ -48,7 +47,9 @@ def build_markdown(feed: str, max_cards: int = MAX_CARDS) -> str:
 
 def fetch(channel_id: str) -> str:
     error = ""
-    for attempt in range(ATTEMPTS):
+    for delay in (0,) + RETRY_DELAYS:
+        if delay:
+            time.sleep(delay)
         try:
             request = urllib.request.Request(
                 FEED_URL.format(channel_id=channel_id),
@@ -58,8 +59,6 @@ def fetch(channel_id: str) -> str:
                 return build_markdown(response.read().decode("utf-8", "replace"))
         except OSError as exc:
             error = exc
-            if attempt + 1 < ATTEMPTS:
-                time.sleep(RETRY_SECONDS)
     print(f"::warning::cannot fetch YouTube feed: {error}")
     return ""
 
