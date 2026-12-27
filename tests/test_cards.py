@@ -81,27 +81,48 @@ def test_fetch_main_writes_the_output_block():
         assert f.read() == "markdown<<CARDS_EOF\n" + build_markdown(FEED) + "\nCARDS_EOF\n"
 
 
+def _fetch_with(urlopen, sleeps):
+    original_urlopen = fetch_cards.urllib.request.urlopen
+    original_time = fetch_cards.time
+    fetch_cards.urllib.request.urlopen = urlopen
+    fetch_cards.time = types.SimpleNamespace(sleep=sleeps.append)
+    try:
+        return fetch_cards.fetch("test")
+    finally:
+        fetch_cards.urllib.request.urlopen = original_urlopen
+        fetch_cards.time = original_time
+
+
+def _unavailable(request):
+    raise urllib.error.HTTPError(
+        request.full_url, 503, "Service Unavailable", {}, None
+    )
+
+
 def test_fetch_retries_through_a_transient_503():
-    calls = []
+    calls, sleeps = [], []
 
     def urlopen(request, timeout):
         calls.append(request)
         if len(calls) < 3:
-            raise urllib.error.HTTPError(
-                request.full_url, 503, "Service Unavailable", {}, None
-            )
+            return _unavailable(request)
         return io.BytesIO(FEED.encode("utf-8"))
 
-    original_urlopen = fetch_cards.urllib.request.urlopen
-    original_time = fetch_cards.time
-    fetch_cards.urllib.request.urlopen = urlopen
-    fetch_cards.time = types.SimpleNamespace(sleep=lambda _delay: None)
-    try:
-        assert fetch_cards.fetch("test") == build_markdown(FEED)
-        assert len(calls) == 3
-    finally:
-        fetch_cards.urllib.request.urlopen = original_urlopen
-        fetch_cards.time = original_time
+    assert _fetch_with(urlopen, sleeps) == build_markdown(FEED)
+    assert len(calls) == 3
+    assert sleeps == list(fetch_cards.RETRY_DELAYS[:2])
+
+
+def test_fetch_gives_up_after_every_retry():
+    calls, sleeps = [], []
+
+    def urlopen(request, timeout):
+        calls.append(request)
+        return _unavailable(request)
+
+    assert _fetch_with(urlopen, sleeps) == ""
+    assert len(calls) == len(fetch_cards.RETRY_DELAYS) + 1
+    assert sleeps == list(fetch_cards.RETRY_DELAYS)
 
 
 def test_inject_replaces_between_markers():
