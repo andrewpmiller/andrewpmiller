@@ -549,6 +549,10 @@ def test_health_main_env_paths_and_summary():
     with open(summary_path, "w") as f:
         f.write("existing line\n")
     start = _base_time()
+    original = {
+        key: os.environ.get(key)
+        for key in ("FEED_OK", "FEED_STATE_PATH", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY")
+    }
     with _env(
         FEED_OK="false",
         FEED_STATE_PATH=state_path,
@@ -572,10 +576,8 @@ def test_health_main_env_paths_and_summary():
         code, log = _run_captured(health_main, now=start + timedelta(hours=12))
         assert code == 0
         assert load(state_path) is None
-    assert os.environ.get("FEED_OK") is None
-    assert os.environ.get("FEED_STATE_PATH") is None
-    assert os.environ.get("GITHUB_OUTPUT") is None
-    assert os.environ.get("GITHUB_STEP_SUMMARY") is None
+    for key, value in original.items():
+        assert os.environ.get(key) == value
 
 
 def test_write_cards_main_leaves_readme_intact_on_error():
